@@ -1,0 +1,40 @@
+name: probe
+
+on: workflow_dispatch
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    env:
+      TOP: /aosp
+      REPO_INIT_ARGS: --depth=1
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Подготовить раннер
+        run: bash scripts/runner-setup.sh
+
+      - name: Синк
+        run: |
+          ( while sleep 300; do df -h $TOP | tail -1; done ) &
+          time bash scripts/prepare.sh
+          kill %1; df -h $TOP
+
+      - name: Анализ дерева (m nothing)
+        run: |
+          set +e; set -o pipefail
+          cd $TOP
+          bash vendor/blueos/scripts/apply-patches.sh || exit 1
+          source build/envsetup.sh
+          breakfast a12s userdebug || exit 1
+          ( while sleep 300; do free -g | tail -2; df -h $TOP | tail -1; done ) &
+          time m nothing 2>&1 | tee probe.log
+          rc=$?; kill %1; df -h $TOP; exit $rc
+
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe-log
+          path: /aosp/probe.log
+          if-no-files-found: ignore
