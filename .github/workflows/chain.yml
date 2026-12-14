@@ -1,4 +1,4 @@
-name: a12s build (цепочка)
+name: a12s BlueOS (цепочка)
 
 on:
   workflow_dispatch:
