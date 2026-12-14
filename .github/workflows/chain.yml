@@ -1,0 +1,67 @@
+name: a12s build (цепочка)
+
+on:
+  workflow_dispatch:
+    inputs:
+      slice:    { type: string,  default: "1",  description: "Номер куска (не трогать)" }
+      max:      { type: string,  default: "12", description: "Максимум кусков" }
+      gapps:    { type: boolean, default: false }
+      blur:     { type: boolean, default: false, description: "Оставить блюр" }
+      repopick: { type: string,  default: "515963 515964 515965" }
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency: chain
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 358
+    env:
+      TOP: /aosp
+      REPO_INIT_ARGS: --depth=1
+      GAPPS: ${{ inputs.gapps }}
+      BLUR: ${{ inputs.blur }}
+      REPOPICK: ${{ inputs.repopick }}
+      SLICE: ${{ inputs.slice }}
+      MAX: ${{ inputs.max }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: echo "DEADLINE=$(( $(date +%s) + 320*60 ))" >> $GITHUB_ENV
+      - uses: actions/checkout@v4
+      - name: Подготовить раннер
+        run: bash scripts/runner-setup.sh
+      - name: Синк
+        run: bash scripts/prepare.sh
+      - name: Достать ccache
+        run: bash scripts/ccache-store.sh restore
+      - name: Сборка
+        id: build
+        run: bash scripts/slice.sh
+      - name: Сохранить ccache
+        if: always() && steps.build.outcome != 'skipped'
+        run: bash scripts/ccache-store.sh save
+      - name: Следующий кусок
+        if: steps.build.outputs.state == 'continue'
+        run: |
+          if [ "$SLICE" -ge "$MAX" ]; then echo "Лимит кусков"; exit 1; fi
+          gh workflow run chain.yml --ref "$GITHUB_REF_NAME" -f slice=$((SLICE+1)) -f max="$MAX" \
+            -f gapps="$GAPPS" -f blur="$BLUR" -f repopick="$REPOPICK"
+      - name: Выложить ROM
+        if: steps.build.outputs.state == 'done'
+        run: |
+          cd $TOP/out/target/product/a12s
+          ZIP=$(ls -t *.zip | grep -vE 'ota|target_files' | head -1)
+          mkdir rel && split -b 1900M -d "$ZIP" "rel/$ZIP.part"
+          [ $(ls rel | wc -l) = 1 ] && mv rel/*.part00 "rel/$ZIP"
+          for f in recovery boot dtbo vbmeta; do [ -f $f.img ] && cp $f.img rel/; done
+          gh release create "rom-$GITHUB_RUN_NUMBER" rel/* --prerelease --title "a12s BlueOS $GITHUB_RUN_NUMBER" --notes "Не проверено на устройстве"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: log-${{ inputs.slice }}
+          path: /aosp/slice.log
+          if-no-files-found: ignore
