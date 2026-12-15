@@ -14,7 +14,7 @@ MIN=$(( (DEADLINE - $(date +%s)) / 60 ))
 [ $MIN -gt 30 ] || { echo "На сборку не осталось времени: синк слишком долгий"; exit 1; }
 echo "Времени на сборку: $MIN мин"
 
-timeout -s INT -k 5m ${MIN}m bash -c 'source build/envsetup.sh && breakfast a12s userdebug && m bacon' 2>&1 | tee slice.log
+timeout -s INT -k 5m ${MIN}m bash -c 'source build/envsetup.sh && breakfast a12s userdebug && m bacon -j$(nproc)' 2>&1 | tee slice.log
 rc=${PIPESTATUS[0]}
 
 ccache -s
